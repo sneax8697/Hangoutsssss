@@ -1,0 +1,2491 @@
+# ============================================================================
+#  Hangouts SMS - app SMS Android completa in UN SOLO file.
+#
+#  COME SI USA
+#  1. Crea un repository GitHub (anche vuoto) e salva questo file come:
+#       .github/workflows/build.yml
+#  2. Fai commit/push: parte da solo (oppure Actions -> "Build Hangouts SMS APK"
+#     -> Run workflow).
+#  3. A fine build scarica l'APK da: Actions -> run -> Artifacts -> Hangouts-SMS-apk
+#
+#  Il workflow genera da solo tutto il progetto Android (Java, layout, icona)
+#  e lo compila: non serve nessun altro file nel repository.
+# ============================================================================
+name: Build Hangouts SMS APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Genera file Gradle
+        run: |
+          set -e
+          mkdir -p "HangoutsSMS/app"
+          cat > "HangoutsSMS/app/build.gradle" <<'HSMS_EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.hangouts.sms'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.hangouts.sms'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              lint {
+                  abortOnError false
+              }
+          }
+          HSMS_EOF
+          cat > "HangoutsSMS/build.gradle" <<'HSMS_EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          HSMS_EOF
+          cat > "HangoutsSMS/gradle.properties" <<'HSMS_EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          android.nonTransitiveRClass=true
+          HSMS_EOF
+          cat > "HangoutsSMS/settings.gradle" <<'HSMS_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "HangoutsSMS"
+          include ':app'
+          HSMS_EOF
+
+      - name: Genera manifest e risorse
+        run: |
+          set -e
+          mkdir -p "HangoutsSMS/app/src/main"
+          cat > "HangoutsSMS/app/src/main/AndroidManifest.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+              <uses-permission android:name="android.permission.READ_SMS" />
+              <uses-permission android:name="android.permission.SEND_SMS" />
+              <uses-permission android:name="android.permission.RECEIVE_SMS" />
+              <uses-permission android:name="android.permission.RECEIVE_MMS" />
+              <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+              <uses-permission android:name="android.permission.WRITE_SMS" />
+              <uses-permission android:name="android.permission.READ_CONTACTS" />
+              <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+              <uses-permission android:name="android.permission.GET_ACCOUNTS" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@style/AppTheme">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".ChatActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <action android:name="android.intent.action.SENDTO" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="sms" />
+                          <data android:scheme="smsto" />
+                          <data android:scheme="mms" />
+                          <data android:scheme="mmsto" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".NewChatActivity"
+                      android:exported="false"
+                      android:windowSoftInputMode="adjustResize|stateVisible" />
+
+                  <receiver
+                      android:name=".SmsReceiver"
+                      android:exported="true"
+                      android:permission="android.permission.BROADCAST_SMS">
+                      <intent-filter>
+                          <action android:name="android.provider.Telephony.SMS_DELIVER" />
+                      </intent-filter>
+                  </receiver>
+
+                  <receiver
+                      android:name=".MmsReceiver"
+                      android:exported="true"
+                      android:permission="android.permission.BROADCAST_WAP_PUSH">
+                      <intent-filter>
+                          <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                          <data android:mimeType="application/vnd.wap.mms-message" />
+                      </intent-filter>
+                  </receiver>
+
+                  <service
+                      android:name=".RespondService"
+                      android:exported="true"
+                      android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+                      <intent-filter>
+                          <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:scheme="sms" />
+                          <data android:scheme="smsto" />
+                          <data android:scheme="mms" />
+                          <data android:scheme="mmsto" />
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/bg_bubble_in.xml" <<'HSMS_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/bubble_in" />
+              <corners android:radius="8dp" />
+          </shape>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/bg_bubble_out.xml" <<'HSMS_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="@color/bubble_out" />
+              <corners android:radius="8dp" />
+          </shape>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/bg_fab.xml" <<'HSMS_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+              <solid android:color="@color/primary" />
+          </shape>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/cursor_white.xml" <<'HSMS_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#FFFFFFFF" />
+              <size android:width="2dp" />
+          </shape>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_add.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_back.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_call.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_camera.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M9,2L7.17,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_image.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_location.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM20.94,11c-0.46,-4.17 -3.77,-7.48 -7.94,-7.94V1h-2v2.06C6.83,3.52 3.52,6.83 3.06,11H1v2h2.06c0.46,4.17 3.77,7.48 7.94,7.94V23h2v-2.06c4.17,-0.46 7.48,-3.77 7.94,-7.94H23v-2h-2.06zM12,19c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_menu.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M3,18h18v-2H3v2zM3,13h18v-2H3v2zM3,6v2h18V6H3z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_more.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,16c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_send.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_stat.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M20,2H4C2.9,2 2,2.9 2,4v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_sticker.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8zM15.5,11c0.83,0 1.5,-0.67 1.5,-1.5S16.33,8 15.5,8 14,8.67 14,9.5s0.67,1.5 1.5,1.5zM8.5,11C9.33,11 10,10.33 10,9.5S9.33,8 8.5,8 7,8.67 7,9.5 7.67,11 8.5,11zM12,17.5c2.33,0 4.31,-1.46 5.11,-3.5H6.89c0.8,2.04 2.78,3.5 5.11,3.5z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable"
+          cat > "HangoutsSMS/app/src/main/res/drawable/ic_video.xml" <<'HSMS_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF000000" android:pathData="M17,10.5V7c0,-0.55 -0.45,-1 -1,-1H4c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h12c0.55,0 1,-0.45 1,-1v-3.5l4,4v-11l-4,4z" />
+          </vector>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/activity_chat.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/chat_bg"
+              android:orientation="vertical">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="56dp"
+                  android:background="@color/primary"
+                  android:elevation="4dp"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal">
+
+                  <ImageButton
+                      android:id="@+id/btnBack"
+                      android:layout_width="56dp"
+                      android:layout_height="56dp"
+                      android:background="?android:attr/selectableItemBackgroundBorderless"
+                      android:padding="16dp"
+                      android:scaleType="fitCenter"
+                      android:src="@drawable/ic_back"
+                      android:tint="#FFFFFF" />
+
+                  <TextView
+                      android:id="@+id/title"
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="#FFFFFF"
+                      android:textSize="20sp" />
+
+                  <ImageButton
+                      android:id="@+id/btnCall"
+                      android:layout_width="48dp"
+                      android:layout_height="56dp"
+                      android:background="?android:attr/selectableItemBackgroundBorderless"
+                      android:padding="12dp"
+                      android:scaleType="fitCenter"
+                      android:src="@drawable/ic_call"
+                      android:tint="#FFFFFF" />
+
+                  <ImageButton
+                      android:id="@+id/btnMore"
+                      android:layout_width="48dp"
+                      android:layout_height="56dp"
+                      android:background="?android:attr/selectableItemBackgroundBorderless"
+                      android:padding="12dp"
+                      android:scaleType="fitCenter"
+                      android:src="@drawable/ic_more"
+                      android:tint="#FFFFFF" />
+              </LinearLayout>
+
+              <ListView
+                  android:id="@+id/messages"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1"
+                  android:clipToPadding="false"
+                  android:divider="@null"
+                  android:dividerHeight="0dp"
+                  android:paddingTop="8dp"
+                  android:paddingBottom="8dp"
+                  android:stackFromBottom="true"
+                  android:transcriptMode="alwaysScroll" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:background="#FFFFFF"
+                  android:elevation="8dp"
+                  android:orientation="vertical">
+
+                  <TextView
+                      android:id="@+id/via"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:background="?android:attr/selectableItemBackground"
+                      android:gravity="end"
+                      android:paddingStart="16dp"
+                      android:paddingTop="8dp"
+                      android:paddingEnd="16dp"
+                      android:paddingBottom="2dp"
+                      android:textColor="@color/primary"
+                      android:textSize="12sp" />
+
+                  <EditText
+                      android:id="@+id/input"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:background="@null"
+                      android:inputType="textCapSentences|textMultiLine"
+                      android:maxLines="5"
+                      android:minHeight="40dp"
+                      android:paddingStart="16dp"
+                      android:paddingTop="6dp"
+                      android:paddingEnd="16dp"
+                      android:paddingBottom="6dp"
+                      android:textColor="@color/text"
+                      android:textColorHint="#9E9E9E"
+                      android:textSize="16sp" />
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal"
+                      android:paddingStart="4dp"
+                      android:paddingEnd="12dp"
+                      android:paddingBottom="8dp">
+
+                      <ImageButton
+                          android:id="@+id/btnImage"
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="12dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_image"
+                          android:tint="#607D8B" />
+
+                      <ImageButton
+                          android:id="@+id/btnCamera"
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="12dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_camera"
+                          android:tint="#607D8B" />
+
+                      <ImageButton
+                          android:id="@+id/btnVideo"
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="12dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_video"
+                          android:tint="#607D8B" />
+
+                      <ImageButton
+                          android:id="@+id/btnSticker"
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="12dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_sticker"
+                          android:tint="#607D8B" />
+
+                      <ImageButton
+                          android:id="@+id/btnLocation"
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="12dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_location"
+                          android:tint="#607D8B" />
+
+                      <View
+                          android:layout_width="0dp"
+                          android:layout_height="1dp"
+                          android:layout_weight="1" />
+
+                      <ImageButton
+                          android:id="@+id/btnSend"
+                          android:layout_width="44dp"
+                          android:layout_height="44dp"
+                          android:padding="11dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_send" />
+                  </LinearLayout>
+              </LinearLayout>
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/activity_main.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@android:color/white">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:orientation="vertical">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="56dp"
+                      android:background="@color/primary"
+                      android:elevation="4dp"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal">
+
+                      <ImageButton
+                          android:id="@+id/btnMenu"
+                          android:layout_width="56dp"
+                          android:layout_height="56dp"
+                          android:background="?android:attr/selectableItemBackgroundBorderless"
+                          android:padding="16dp"
+                          android:scaleType="fitCenter"
+                          android:src="@drawable/ic_menu"
+                          android:tint="#FFFFFF" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="8dp"
+                          android:text="Hangouts"
+                          android:textColor="#FFFFFF"
+                          android:textSize="20sp" />
+                  </LinearLayout>
+
+                  <TextView
+                      android:id="@+id/banner"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:background="#FFF8E1"
+                      android:padding="14dp"
+                      android:text="Tap here to set Hangouts SMS as your default SMS app"
+                      android:textColor="#5D4037"
+                      android:textSize="14sp"
+                      android:visibility="gone" />
+
+                  <ListView
+                      android:id="@+id/list"
+                      android:layout_width="match_parent"
+                      android:layout_height="match_parent"
+                      android:divider="@null"
+                      android:dividerHeight="0dp"
+                      android:clipToPadding="false"
+                      android:paddingBottom="88dp" />
+              </LinearLayout>
+
+              <TextView
+                  android:id="@+id/empty"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="center"
+                  android:gravity="center"
+                  android:padding="32dp"
+                  android:text="No conversations yet"
+                  android:textColor="@color/text_sub"
+                  android:textSize="16sp" />
+
+              <ImageButton
+                  android:id="@+id/fab"
+                  android:layout_width="56dp"
+                  android:layout_height="56dp"
+                  android:layout_gravity="bottom|end"
+                  android:layout_margin="16dp"
+                  android:background="@drawable/bg_fab"
+                  android:elevation="6dp"
+                  android:padding="16dp"
+                  android:scaleType="fitCenter"
+                  android:src="@drawable/ic_add"
+                  android:tint="#FFFFFF" />
+          </FrameLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/activity_new.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@android:color/white"
+              android:orientation="vertical">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="56dp"
+                  android:background="@color/primary"
+                  android:elevation="4dp"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal">
+
+                  <ImageButton
+                      android:id="@+id/btnBack"
+                      android:layout_width="56dp"
+                      android:layout_height="56dp"
+                      android:background="?android:attr/selectableItemBackgroundBorderless"
+                      android:padding="16dp"
+                      android:scaleType="fitCenter"
+                      android:src="@drawable/ic_back"
+                      android:tint="#FFFFFF" />
+
+                  <EditText
+                      android:id="@+id/query"
+                      android:layout_width="0dp"
+                      android:layout_height="match_parent"
+                      android:layout_weight="1"
+                      android:background="@null"
+                      android:hint="Type a name or phone number"
+                      android:imeOptions="actionDone"
+                      android:inputType="textPersonName"
+                      android:maxLines="1"
+                      android:paddingEnd="16dp"
+                      android:textColor="#FFFFFF"
+                      android:textColorHint="#B2DFDB"
+                      android:textCursorDrawable="@drawable/cursor_white"
+                      android:textSize="18sp" />
+              </LinearLayout>
+
+              <TextView
+                  android:id="@+id/note"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:background="#F1F3F4"
+                  android:paddingStart="16dp"
+                  android:paddingTop="8dp"
+                  android:paddingEnd="16dp"
+                  android:paddingBottom="8dp"
+                  android:textColor="@color/text_sub"
+                  android:textSize="12sp"
+                  android:visibility="gone" />
+
+              <ListView
+                  android:id="@+id/contacts"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:divider="@null"
+                  android:dividerHeight="0dp" />
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/item_contact.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:background="?android:attr/selectableItemBackground"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingStart="16dp"
+              android:paddingTop="10dp"
+              android:paddingEnd="16dp"
+              android:paddingBottom="10dp">
+
+              <com.hangouts.sms.AvatarView
+                  android:id="@+id/avatar"
+                  android:layout_width="40dp"
+                  android:layout_height="40dp"
+                  android:layout_marginEnd="16dp" />
+
+              <LinearLayout
+                  android:layout_width="0dp"
+                  android:layout_height="wrap_content"
+                  android:layout_weight="1"
+                  android:orientation="vertical">
+
+                  <TextView
+                      android:id="@+id/name"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="@color/text"
+                      android:textSize="16sp" />
+
+                  <TextView
+                      android:id="@+id/number"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="@color/text_sub"
+                      android:textSize="14sp" />
+              </LinearLayout>
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/item_conversation.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:background="?android:attr/selectableItemBackground"
+              android:gravity="center_vertical"
+              android:orientation="horizontal"
+              android:paddingStart="16dp"
+              android:paddingTop="12dp"
+              android:paddingEnd="16dp"
+              android:paddingBottom="12dp">
+
+              <com.hangouts.sms.AvatarView
+                  android:id="@+id/avatar"
+                  android:layout_width="40dp"
+                  android:layout_height="40dp"
+                  android:layout_marginEnd="16dp" />
+
+              <LinearLayout
+                  android:layout_width="0dp"
+                  android:layout_height="wrap_content"
+                  android:layout_weight="1"
+                  android:orientation="vertical">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="horizontal">
+
+                      <TextView
+                          android:id="@+id/name"
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="1"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:textColor="@color/text"
+                          android:textSize="16sp" />
+
+                      <TextView
+                          android:id="@+id/date"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginStart="8dp"
+                          android:maxLines="1"
+                          android:textColor="@color/text_sub"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+
+                  <TextView
+                      android:id="@+id/snippet"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:ellipsize="end"
+                      android:maxLines="1"
+                      android:textColor="@color/text_sub"
+                      android:textSize="14sp" />
+              </LinearLayout>
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/item_msg_in.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:orientation="horizontal"
+              android:paddingStart="8dp"
+              android:paddingTop="4dp"
+              android:paddingEnd="48dp"
+              android:paddingBottom="4dp">
+
+              <com.hangouts.sms.AvatarView
+                  android:id="@+id/avatar"
+                  android:layout_width="32dp"
+                  android:layout_height="32dp"
+                  android:layout_gravity="top"
+                  android:layout_marginTop="2dp"
+                  android:layout_marginEnd="8dp" />
+
+              <LinearLayout
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical">
+
+                  <TextView
+                      android:id="@+id/body"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:background="@drawable/bg_bubble_in"
+                      android:maxWidth="290dp"
+                      android:paddingStart="12dp"
+                      android:paddingTop="8dp"
+                      android:paddingEnd="12dp"
+                      android:paddingBottom="8dp"
+                      android:textColor="@color/text"
+                      android:textSize="16sp" />
+
+                  <TextView
+                      android:id="@+id/time"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginStart="2dp"
+                      android:layout_marginTop="2dp"
+                      android:textColor="@color/text_sub"
+                      android:textSize="11sp" />
+              </LinearLayout>
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/layout"
+          cat > "HangoutsSMS/app/src/main/res/layout/item_msg_out.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:gravity="end"
+              android:orientation="horizontal"
+              android:paddingStart="48dp"
+              android:paddingTop="4dp"
+              android:paddingEnd="8dp"
+              android:paddingBottom="4dp">
+
+              <LinearLayout
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical">
+
+                  <TextView
+                      android:id="@+id/body"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_gravity="end"
+                      android:background="@drawable/bg_bubble_out"
+                      android:maxWidth="290dp"
+                      android:paddingStart="12dp"
+                      android:paddingTop="8dp"
+                      android:paddingEnd="12dp"
+                      android:paddingBottom="8dp"
+                      android:textColor="@color/text"
+                      android:textSize="16sp" />
+
+                  <TextView
+                      android:id="@+id/time"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_gravity="end"
+                      android:layout_marginTop="2dp"
+                      android:layout_marginEnd="2dp"
+                      android:textColor="@color/text_sub"
+                      android:textSize="11sp" />
+              </LinearLayout>
+          </LinearLayout>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/mipmap-anydpi-v26"
+          cat > "HangoutsSMS/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml" <<'HSMS_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/values"
+          cat > "HangoutsSMS/app/src/main/res/values/colors.xml" <<'HSMS_EOF'
+          <resources>
+              <color name="primary">#0F9D58</color>
+              <color name="primary_dark">#0B8043</color>
+              <color name="chat_bg">#E8ECEF</color>
+              <color name="bubble_in">#FFFFFF</color>
+              <color name="bubble_out">#CFD4DA</color>
+              <color name="text">#212121</color>
+              <color name="text_sub">#757575</color>
+              <color name="ic_bg">#FFFFFF</color>
+          </resources>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/values"
+          cat > "HangoutsSMS/app/src/main/res/values/strings.xml" <<'HSMS_EOF'
+          <resources>
+              <string name="app_name">Hangouts SMS</string>
+          </resources>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/values"
+          cat > "HangoutsSMS/app/src/main/res/values/styles.xml" <<'HSMS_EOF'
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:colorPrimary">@color/primary</item>
+                  <item name="android:colorPrimaryDark">@color/primary_dark</item>
+                  <item name="android:colorAccent">@color/primary</item>
+                  <item name="android:colorControlActivated">@color/primary</item>
+                  <item name="android:statusBarColor">@color/primary_dark</item>
+                  <item name="android:windowBackground">@android:color/white</item>
+              </style>
+          </resources>
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/res/drawable-nodpi"
+          base64 -d > "HangoutsSMS/app/src/main/res/drawable-nodpi/ic_launcher_fg.png" <<'HSMS_EOF'
+          iVBORw0KGgoAAAANSUhEUgAAAbAAAAGwCAYAAADITjAqAABC6ElEQVR42u3dd3xkV303/s855947
+          M+rSSitttXe99roXsLHBxsRgWggPgQAGnjQCgZQnlXQeAqQ/eUgCyY/klxcBYyCE7lBMsQ3Gxva6
+          l/V6m73epl31Nn1uOd/njxlppV2N6kg7M/q8ea0XaUejmTv3ns/9nnPuuQARERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERFRHVLcBLT29noFpVRx77cCEZn9cY5GrL3J8doa
+          Y157U3O8q6Xba2/q8jqat8RaG7Y4DfENToO3zjR43TrmdWjXtGvXbdZGOdDwtNKOFRvCwpco8qPQ
+          pqQQjIX5cMzmCv1BrjAcZgr9QSrTVxhJHyuMpPryw8mhYDyTLoym8/5YOoKd/bUprQClAEHx9Zd7
+          D0QMMKI6CCwAYu2Z/+w5iHe1eIkN7a2NW7q2NW5ed2Giu/XyeFfblU5T/FzTGNti4q4nCohEYCGw
+          1iKyEcIoQmQj2MjCioW1AimmCmTyAFMKCgpaK2iloY2Gow2MKf7RSsNAQSsFJUCUD/wwUzgaJnNH
+          CkPJp7P9o09lT44eTB8fPpLvG53IDyV9CaJZQk0X3yMDjRhgRLUcWMW/JTotsLRCfH2r27S9p7tl
+          R8/FLedveFViw7rr4l3NLzOJmBNpIJQIBd8v/gmKf/zQDwMbwkawkVhEYiHK6mJgKH3q+aFnfU0C
+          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
+          3Hj+SxpedeHL4OhT/6YVtw8RERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          EREREZX3/wAVUxJSqk6XgwAAAABJRU5ErkJggg==
+          HSMS_EOF
+
+      - name: Genera codice Java
+        run: |
+          set -e
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/AvatarView.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.content.Context;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapShader;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Matrix;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.RectF;
+          import android.graphics.Shader;
+          import android.util.AttributeSet;
+          import android.view.View;
+
+          public class AvatarView extends View {
+              private static final int[] COLORS = {
+                      0xFFE91E63, 0xFF9C27B0, 0xFF3F51B5, 0xFF2196F3, 0xFF009688,
+                      0xFFFF9800, 0xFF795548, 0xFF607D8B, 0xFFF4511E, 0xFF43A047
+              };
+              private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private Bitmap bmp;
+              private String name = "";
+
+              public AvatarView(Context c, AttributeSet a) {
+                  super(c, a);
+              }
+
+              public void set(Bitmap b, String n) {
+                  bmp = b;
+                  name = n == null ? "" : n.trim();
+                  invalidate();
+              }
+
+              @Override
+              protected void onDraw(Canvas cv) {
+                  float w = getWidth(), h = getHeight();
+                  float r = Math.min(w, h) / 2f, cx = w / 2f, cy = h / 2f;
+                  if (bmp != null) {
+                      BitmapShader sh = new BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                      Matrix m = new Matrix();
+                      float s = Math.max(2 * r / bmp.getWidth(), 2 * r / bmp.getHeight());
+                      m.setScale(s, s);
+                      m.postTranslate(cx - bmp.getWidth() * s / 2f, cy - bmp.getHeight() * s / 2f);
+                      sh.setLocalMatrix(m);
+                      paint.setShader(sh);
+                      cv.drawCircle(cx, cy, r, paint);
+                      paint.setShader(null);
+                      return;
+                  }
+                  char ch = name.isEmpty() ? '?' : name.charAt(0);
+                  if (Character.isLetter(ch)) {
+                      int idx = (name.toUpperCase().hashCode() & 0x7fffffff) % COLORS.length;
+                      paint.setColor(COLORS[idx]);
+                      cv.drawCircle(cx, cy, r, paint);
+                      paint.setColor(Color.WHITE);
+                      paint.setTextAlign(Paint.Align.CENTER);
+                      paint.setTextSize(r * 1.0f);
+                      Paint.FontMetrics fm = paint.getFontMetrics();
+                      cv.drawText(String.valueOf(Character.toUpperCase(ch)), cx, cy - (fm.ascent + fm.descent) / 2f, paint);
+                  } else {
+                      paint.setColor(0xFFBDBDBD);
+                      cv.drawCircle(cx, cy, r, paint);
+                      paint.setColor(Color.WHITE);
+                      cv.drawCircle(cx, cy - r * 0.2f, r * 0.3f, paint);
+                      cv.save();
+                      Path p = new Path();
+                      p.addCircle(cx, cy, r, Path.Direction.CW);
+                      cv.clipPath(p);
+                      cv.drawOval(new RectF(cx - r * 0.6f, cy + r * 0.25f, cx + r * 0.6f, cy + r * 1.35f), paint);
+                      cv.restore();
+                  }
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/ChatActivity.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.database.ContentObserver;
+          import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Telephony;
+          import android.text.Editable;
+          import android.text.TextWatcher;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.BaseAdapter;
+          import android.widget.EditText;
+          import android.widget.ImageButton;
+          import android.widget.ListView;
+          import android.widget.PopupMenu;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import java.util.ArrayList;
+
+          public class ChatActivity extends Activity {
+              static class Msg {
+                  long id, date;
+                  String body, via;
+                  boolean out;
+                  int sub;
+              }
+
+              private String address = "", name = "";
+              private long threadId = -1;
+              private Bitmap photo;
+              private final ArrayList<Msg> msgs = new ArrayList<>();
+              private Adapter adapter;
+              private EditText input;
+              private TextView via;
+              private ImageButton send;
+              private ContentObserver observer;
+              private boolean loading, again;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  Intent in = getIntent();
+                  address = in.getStringExtra("address");
+                  threadId = in.getLongExtra("thread", -1);
+                  String pre = in.getStringExtra("sms_body");
+                  Uri d = in.getData();
+                  if (address == null && d != null) {
+                      String s = d.getSchemeSpecificPart();
+                      if (s != null) {
+                          int q = s.indexOf('?');
+                          if (q >= 0) {
+                              for (String kv : s.substring(q + 1).split("&")) {
+                                  if (kv.startsWith("body=") && pre == null) pre = Uri.decode(kv.substring(5));
+                              }
+                              s = s.substring(0, q);
+                          }
+                          int cm = s.indexOf(',');
+                          if (cm >= 0) s = s.substring(0, cm);
+                          address = Uri.decode(s).trim();
+                      }
+                  }
+                  if (address == null || address.isEmpty()) {
+                      finish();
+                      return;
+                  }
+                  setContentView(R.layout.activity_chat);
+
+                  String[] info = Util.lookup(this, address);
+                  name = info[0];
+                  photo = Util.photo(this, info[1]);
+                  ((TextView) findViewById(R.id.title)).setText(name);
+
+                  input = findViewById(R.id.input);
+                  via = findViewById(R.id.via);
+                  send = findViewById(R.id.btnSend);
+                  input.setHint("Send SMS to " + address);
+                  if (pre != null) input.setText(pre);
+
+                  ListView lv = findViewById(R.id.messages);
+                  adapter = new Adapter();
+                  lv.setAdapter(adapter);
+
+                  findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+                  findViewById(R.id.btnCall).setOnClickListener(v -> call());
+                  findViewById(R.id.btnMore).setOnClickListener(v -> {
+                      PopupMenu pm = new PopupMenu(this, v);
+                      pm.getMenu().add(0, 1, 0, "Send via...");
+                      pm.getMenu().add(0, 2, 1, "Call");
+                      pm.getMenu().add(0, 3, 2, "Delete conversation");
+                      pm.setOnMenuItemClickListener(it -> {
+                          if (it.getItemId() == 1) pickVia();
+                          else if (it.getItemId() == 2) call();
+                          else deleteConversation();
+                          return true;
+                      });
+                      pm.show();
+                  });
+                  via.setOnClickListener(v -> pickVia());
+                  View.OnClickListener mms = v -> Toast.makeText(this, "Attachments (MMS) are not supported yet", Toast.LENGTH_SHORT).show();
+                  for (int id : new int[]{R.id.btnImage, R.id.btnCamera, R.id.btnVideo, R.id.btnSticker, R.id.btnLocation}) {
+                      findViewById(id).setOnClickListener(mms);
+                  }
+                  input.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                      }
+
+                      public void onTextChanged(CharSequence s, int a, int b, int c) {
+                      }
+
+                      public void afterTextChanged(Editable s) {
+                          updateSend();
+                      }
+                  });
+                  send.setOnClickListener(v -> doSend());
+                  updateSend();
+                  updateVia();
+
+                  observer = new ContentObserver(handler) {
+                      @Override
+                      public void onChange(boolean selfChange) {
+                          load();
+                      }
+                  };
+              }
+
+              private void pickVia() {
+                  Util.pickVia(this, this::updateVia);
+              }
+
+              private void updateVia() {
+                  via.setText("via " + Util.viaName(this) + "  \u25BE");
+              }
+
+              private void updateSend() {
+                  boolean has = input.getText().toString().trim().length() > 0;
+                  GradientDrawable gd = new GradientDrawable();
+                  gd.setShape(GradientDrawable.OVAL);
+                  gd.setColor(has ? 0xFF0F9D58 : 0xFFE3E7EA);
+                  send.setBackground(gd);
+                  send.setColorFilter(has ? 0xFFFFFFFF : 0xFF9AA0A6);
+              }
+
+              private void call() {
+                  startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(address))));
+              }
+
+              private void deleteConversation() {
+                  new AlertDialog.Builder(this).setTitle("Delete conversation?")
+                          .setNegativeButton("Cancel", null)
+                          .setPositiveButton("Delete", (d, w) -> {
+                              if (!Util.isDefault(this)) {
+                                  Util.requestDefault(this);
+                                  return;
+                              }
+                              try {
+                                  if (threadId >= 0) {
+                                      getContentResolver().delete(Telephony.Sms.CONTENT_URI, "thread_id=?",
+                                              new String[]{String.valueOf(threadId)});
+                                  }
+                              } catch (Exception ignored) {
+                              }
+                              finish();
+                          }).show();
+              }
+
+              private void doSend() {
+                  String text = input.getText().toString().trim();
+                  if (text.isEmpty()) return;
+                  if (!Util.has(this, Manifest.permission.SEND_SMS)) {
+                      requestPermissions(new String[]{Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS}, 20);
+                      return;
+                  }
+                  if (!Util.isDefault(this)) {
+                      Toast.makeText(this, "Set Hangouts SMS as default SMS app to send messages", Toast.LENGTH_LONG).show();
+                      Util.requestDefault(this);
+                      return;
+                  }
+                  int r = Util.sendSms(this, address, text);
+                  if (r == 0) {
+                      input.setText("");
+                      load();
+                  } else if (r == 1) {
+                      Toast.makeText(this, "Selected SIM is not available", Toast.LENGTH_LONG).show();
+                  } else {
+                      Toast.makeText(this, "Message could not be sent", Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (Util.onAccountResult(this, req, res, data)) updateVia();
+                  load();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (address == null || address.isEmpty()) return;
+                  Util.cancelNotification(this, address);
+                  updateVia();
+                  try {
+                      getContentResolver().registerContentObserver(Uri.parse("content://sms"), true, observer);
+                  } catch (Exception ignored) {
+                  }
+                  load();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  try {
+                      if (observer != null) getContentResolver().unregisterContentObserver(observer);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void load() {
+                  if (!Util.has(this, Manifest.permission.READ_SMS)) return;
+                  if (loading) {
+                      again = true;
+                      return;
+                  }
+                  loading = true;
+                  new Thread(() -> {
+                      ArrayList<Msg> out = new ArrayList<>();
+                      boolean anyUnread = false;
+                      try {
+                          if (threadId < 0) {
+                              try {
+                                  threadId = Telephony.Threads.getOrCreateThreadId(this, address);
+                              } catch (Exception ignored) {
+                              }
+                          }
+                          String sel = threadId >= 0 ? "thread_id=?" : "address=?";
+                          String[] args = {threadId >= 0 ? String.valueOf(threadId) : address};
+                          try (Cursor c = getContentResolver().query(Telephony.Sms.CONTENT_URI, null, sel, args, "date ASC")) {
+                              if (c != null) {
+                                  int iId = c.getColumnIndex("_id"), iBody = c.getColumnIndex("body"),
+                                          iDate = c.getColumnIndex("date"), iType = c.getColumnIndex("type"),
+                                          iSub = c.getColumnIndex("sub_id"), iRead = c.getColumnIndex("read");
+                                  while (c.moveToNext()) {
+                                      Msg m = new Msg();
+                                      m.id = c.getLong(iId);
+                                      m.body = c.getString(iBody) == null ? "" : c.getString(iBody);
+                                      m.date = c.getLong(iDate);
+                                      int type = c.getInt(iType);
+                                      m.out = type != 1;
+                                      m.sub = iSub >= 0 ? c.getInt(iSub) : -1;
+                                      if (!m.out && iRead >= 0 && c.getInt(iRead) == 0) anyUnread = true;
+                                      String g = Util.prefs(this).getString("g_" + m.id, null);
+                                      String sim = Util.simLabel(this, m.sub);
+                                      m.via = g != null ? g : (sim.isEmpty() ? "Phone" : sim);
+                                      out.add(m);
+                                  }
+                              }
+                          }
+                          if (anyUnread && Util.isDefault(this) && threadId >= 0) {
+                              ContentValues v = new ContentValues();
+                              v.put("read", 1);
+                              v.put("seen", 1);
+                              getContentResolver().update(Telephony.Sms.CONTENT_URI, v, "thread_id=? AND read=0",
+                                      new String[]{String.valueOf(threadId)});
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      runOnUiThread(() -> {
+                          msgs.clear();
+                          msgs.addAll(out);
+                          adapter.notifyDataSetChanged();
+                          loading = false;
+                          if (again) {
+                              again = false;
+                              load();
+                          }
+                      });
+                  }).start();
+              }
+
+              private class Adapter extends BaseAdapter {
+                  @Override
+                  public int getCount() {
+                      return msgs.size();
+                  }
+
+                  @Override
+                  public Object getItem(int i) {
+                      return msgs.get(i);
+                  }
+
+                  @Override
+                  public long getItemId(int i) {
+                      return msgs.get(i).id;
+                  }
+
+                  @Override
+                  public int getViewTypeCount() {
+                      return 2;
+                  }
+
+                  @Override
+                  public int getItemViewType(int i) {
+                      return msgs.get(i).out ? 1 : 0;
+                  }
+
+                  @Override
+                  public View getView(int i, View v, ViewGroup parent) {
+                      Msg m = msgs.get(i);
+                      if (v == null) {
+                          v = LayoutInflater.from(ChatActivity.this)
+                                  .inflate(m.out ? R.layout.item_msg_out : R.layout.item_msg_in, parent, false);
+                      }
+                      ((TextView) v.findViewById(R.id.body)).setText(m.body);
+                      ((TextView) v.findViewById(R.id.time)).setText(Util.msgTime(m.date) + " via " + m.via);
+                      if (!m.out) {
+                          AvatarView av = v.findViewById(R.id.avatar);
+                          boolean first = i == 0 || msgs.get(i - 1).out;
+                          av.set(photo, name);
+                          av.setVisibility(first ? View.VISIBLE : View.INVISIBLE);
+                      }
+                      return v;
+                  }
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/MainActivity.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Intent;
+          import android.database.ContentObserver;
+          import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.Typeface;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Telephony;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.BaseAdapter;
+          import android.widget.ListView;
+          import android.widget.PopupMenu;
+          import android.widget.TextView;
+
+          import java.util.ArrayList;
+          import java.util.HashMap;
+
+          public class MainActivity extends Activity {
+              static class Conv {
+                  long thread;
+                  String address, name, snippet;
+                  long date;
+                  int unread;
+                  Bitmap photo;
+              }
+
+              private final ArrayList<Conv> convs = new ArrayList<>();
+              private Adapter adapter;
+              private ListView list;
+              private TextView banner;
+              private ContentObserver observer;
+              private boolean loading, again;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  setContentView(R.layout.activity_main);
+                  list = findViewById(R.id.list);
+                  banner = findViewById(R.id.banner);
+                  adapter = new Adapter();
+                  list.setAdapter(adapter);
+                  list.setEmptyView(findViewById(R.id.empty));
+
+                  list.setOnItemClickListener((p, v, pos, id) -> {
+                      Conv c = convs.get(pos);
+                      startActivity(new Intent(this, ChatActivity.class)
+                              .putExtra("address", c.address).putExtra("thread", c.thread));
+                  });
+                  list.setOnItemLongClickListener((p, v, pos, id) -> {
+                      final Conv c = convs.get(pos);
+                      new AlertDialog.Builder(this).setTitle(c.name)
+                              .setItems(new String[]{"Delete conversation"}, (d, w) -> {
+                                  if (!Util.isDefault(this)) {
+                                      Util.requestDefault(this);
+                                      return;
+                                  }
+                                  try {
+                                      getContentResolver().delete(Telephony.Sms.CONTENT_URI, "thread_id=?",
+                                              new String[]{String.valueOf(c.thread)});
+                                  } catch (Exception ignored) {
+                                  }
+                                  load();
+                              }).show();
+                      return true;
+                  });
+                  findViewById(R.id.fab).setOnClickListener(v -> startActivity(new Intent(this, NewChatActivity.class)));
+                  banner.setOnClickListener(v -> Util.requestDefault(this));
+                  findViewById(R.id.btnMenu).setOnClickListener(v -> {
+                      PopupMenu pm = new PopupMenu(this, v);
+                      pm.getMenu().add(0, 1, 0, "Send via...");
+                      pm.getMenu().add(0, 2, 1, "Set as default SMS app");
+                      pm.getMenu().add(0, 3, 2, "Refresh");
+                      pm.setOnMenuItemClickListener(it -> {
+                          if (it.getItemId() == 1) Util.pickVia(this, () -> {
+                          });
+                          else if (it.getItemId() == 2) Util.requestDefault(this);
+                          else load();
+                          return true;
+                      });
+                      pm.show();
+                  });
+
+                  observer = new ContentObserver(handler) {
+                      @Override
+                      public void onChange(boolean selfChange) {
+                          load();
+                      }
+                  };
+
+                  ArrayList<String> need = new ArrayList<>();
+                  for (String p : perms()) if (!Util.has(this, p)) need.add(p);
+                  if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 10);
+                  else askDefault();
+              }
+
+              private String[] perms() {
+                  ArrayList<String> l = new ArrayList<>();
+                  l.add(Manifest.permission.READ_SMS);
+                  l.add(Manifest.permission.SEND_SMS);
+                  l.add(Manifest.permission.RECEIVE_SMS);
+                  l.add(Manifest.permission.READ_CONTACTS);
+                  l.add(Manifest.permission.READ_PHONE_STATE);
+                  l.add(Manifest.permission.GET_ACCOUNTS);
+                  if (Build.VERSION.SDK_INT >= 33) l.add("android.permission.POST_NOTIFICATIONS");
+                  return l.toArray(new String[0]);
+              }
+
+              private void askDefault() {
+                  if (!Util.isDefault(this) && !Util.prefs(this).getBoolean("asked_default", false)) {
+                      Util.prefs(this).edit().putBoolean("asked_default", true).apply();
+                      Util.requestDefault(this);
+                  }
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+                  super.onRequestPermissionsResult(code, p, r);
+                  load();
+                  askDefault();
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  Util.onAccountResult(this, req, res, data);
+                  banner.setVisibility(Util.isDefault(this) ? View.GONE : View.VISIBLE);
+                  load();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  banner.setVisibility(Util.isDefault(this) ? View.GONE : View.VISIBLE);
+                  try {
+                      getContentResolver().registerContentObserver(Uri.parse("content://sms"), true, observer);
+                  } catch (Exception ignored) {
+                  }
+                  load();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  try {
+                      getContentResolver().unregisterContentObserver(observer);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void load() {
+                  if (!Util.has(this, Manifest.permission.READ_SMS)) return;
+                  if (loading) {
+                      again = true;
+                      return;
+                  }
+                  loading = true;
+                  new Thread(() -> {
+                      ArrayList<Conv> out = new ArrayList<>();
+                      HashMap<Long, Conv> map = new HashMap<>();
+                      try (Cursor c = getContentResolver().query(Telephony.Sms.CONTENT_URI,
+                              new String[]{"thread_id", "address", "body", "date", "type", "read"},
+                              null, null, "date DESC")) {
+                          while (c != null && c.moveToNext()) {
+                              long tid = c.getLong(0);
+                              Conv cv = map.get(tid);
+                              if (cv == null) {
+                                  cv = new Conv();
+                                  cv.thread = tid;
+                                  cv.address = c.getString(1) == null ? "Unknown" : c.getString(1);
+                                  String body = c.getString(2) == null ? "" : c.getString(2);
+                                  cv.snippet = c.getInt(4) == 1 ? body : "You: " + body;
+                                  cv.date = c.getLong(3);
+                                  map.put(tid, cv);
+                                  out.add(cv);
+                              }
+                              if (c.getInt(4) == 1 && c.getInt(5) == 0) cv.unread++;
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      Util.clearCache();
+                      for (Conv cv : out) {
+                          String[] info = Util.lookup(this, cv.address);
+                          cv.name = info[0];
+                          cv.photo = Util.photo(this, info[1]);
+                      }
+                      runOnUiThread(() -> {
+                          convs.clear();
+                          convs.addAll(out);
+                          adapter.notifyDataSetChanged();
+                          loading = false;
+                          if (again) {
+                              again = false;
+                              load();
+                          }
+                      });
+                  }).start();
+              }
+
+              private class Adapter extends BaseAdapter {
+                  @Override
+                  public int getCount() {
+                      return convs.size();
+                  }
+
+                  @Override
+                  public Object getItem(int i) {
+                      return convs.get(i);
+                  }
+
+                  @Override
+                  public long getItemId(int i) {
+                      return convs.get(i).thread;
+                  }
+
+                  @Override
+                  public View getView(int i, View v, ViewGroup parent) {
+                      if (v == null) v = LayoutInflater.from(MainActivity.this).inflate(R.layout.item_conversation, parent, false);
+                      Conv c = convs.get(i);
+                      ((AvatarView) v.findViewById(R.id.avatar)).set(c.photo, c.name);
+                      TextView name = v.findViewById(R.id.name);
+                      TextView snip = v.findViewById(R.id.snippet);
+                      TextView date = v.findViewById(R.id.date);
+                      name.setText(c.name);
+                      snip.setText(c.snippet);
+                      date.setText(Util.listTime(c.date));
+                      boolean unread = c.unread > 0;
+                      name.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
+                      snip.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
+                      snip.setTextColor(unread ? 0xFF212121 : 0xFF757575);
+                      date.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
+                      return v;
+                  }
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/MmsReceiver.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          /** Required to be eligible as default SMS app. MMS is not handled in this version. */
+          public class MmsReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent i) {
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/NewChatActivity.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.os.Bundle;
+          import android.provider.ContactsContract;
+          import android.text.Editable;
+          import android.text.TextWatcher;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.BaseAdapter;
+          import android.widget.EditText;
+          import android.widget.ListView;
+          import android.widget.TextView;
+
+          import java.util.ArrayList;
+          import java.util.HashSet;
+
+          public class NewChatActivity extends Activity {
+              static class C {
+                  String name, number, digits;
+                  boolean typed;
+              }
+
+              private final ArrayList<C> all = new ArrayList<>();
+              private final ArrayList<C> shown = new ArrayList<>();
+              private EditText query;
+              private Adapter adapter;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  setContentView(R.layout.activity_new);
+                  query = findViewById(R.id.query);
+                  ListView lv = findViewById(R.id.contacts);
+                  adapter = new Adapter();
+                  lv.setAdapter(adapter);
+                  findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+                  lv.setOnItemClickListener((p, v, pos, id) -> open(shown.get(pos).number));
+                  query.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                      }
+
+                      public void onTextChanged(CharSequence s, int a, int b, int c) {
+                      }
+
+                      public void afterTextChanged(Editable s) {
+                          filter();
+                      }
+                  });
+                  query.setOnEditorActionListener((v, actionId, ev) -> {
+                      String t = query.getText().toString().trim();
+                      if (numberLike(t)) {
+                          open(t);
+                          return true;
+                      }
+                      return false;
+                  });
+                  if (Util.has(this, Manifest.permission.READ_CONTACTS)) loadContacts();
+                  else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 30);
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+                  super.onRequestPermissionsResult(code, p, r);
+                  if (Util.has(this, Manifest.permission.READ_CONTACTS)) loadContacts();
+              }
+
+              private boolean numberLike(String t) {
+                  return t.matches("^\\+?[0-9 ()\\-.]{3,}$");
+              }
+
+              private void open(String number) {
+                  startActivity(new Intent(this, ChatActivity.class).putExtra("address", number));
+                  finish();
+              }
+
+              private void loadContacts() {
+                  final String via = Util.prefs(this).getString("via", "PHONE");
+                  final String acct = Util.prefs(this).getString("google", "");
+                  new Thread(() -> {
+                      HashSet<Long> allowed = null;
+                      if (via.equals("GOOGLE") && !acct.isEmpty()) {
+                          allowed = new HashSet<>();
+                          try (Cursor q = getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,
+                                  new String[]{ContactsContract.RawContacts.CONTACT_ID},
+                                  ContactsContract.RawContacts.ACCOUNT_NAME + "=? AND " + ContactsContract.RawContacts.ACCOUNT_TYPE + "=?",
+                                  new String[]{acct, "com.google"}, null)) {
+                              while (q != null && q.moveToNext()) allowed.add(q.getLong(0));
+                          } catch (Exception ignored) {
+                          }
+                          if (allowed.isEmpty()) allowed = null;
+                      }
+                      final boolean filtered = allowed != null;
+                      ArrayList<C> list = new ArrayList<>();
+                      HashSet<String> seen = new HashSet<>();
+                      try (Cursor c = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                              new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                                      ContactsContract.CommonDataKinds.Phone.NUMBER,
+                                      ContactsContract.CommonDataKinds.Phone.CONTACT_ID},
+                              null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC")) {
+                          while (c != null && c.moveToNext()) {
+                              long cid = c.getLong(2);
+                              if (allowed != null && !allowed.contains(cid)) continue;
+                              String num = c.getString(1);
+                              if (num == null) continue;
+                              String dg = num.replaceAll("[^0-9+]", "");
+                              if (!seen.add(cid + ":" + dg)) continue;
+                              C x = new C();
+                              x.name = c.getString(0) == null ? num : c.getString(0);
+                              x.number = num;
+                              x.digits = dg;
+                              list.add(x);
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      runOnUiThread(() -> {
+                          all.clear();
+                          all.addAll(list);
+                          TextView note = findViewById(R.id.note);
+                          if (filtered) {
+                              note.setText("Showing contacts from " + acct);
+                              note.setVisibility(View.VISIBLE);
+                          }
+                          filter();
+                      });
+                  }).start();
+              }
+
+              private void filter() {
+                  String t = query.getText().toString().trim();
+                  String tl = t.toLowerCase();
+                  String td = t.replaceAll("[^0-9+]", "");
+                  shown.clear();
+                  if (numberLike(t)) {
+                      C x = new C();
+                      x.name = "Send SMS to " + t;
+                      x.number = t;
+                      x.typed = true;
+                      shown.add(x);
+                  }
+                  for (C c : all) {
+                      if (tl.isEmpty() || c.name.toLowerCase().contains(tl) || (!td.isEmpty() && c.digits.contains(td))) {
+                          shown.add(c);
+                      }
+                  }
+                  adapter.notifyDataSetChanged();
+              }
+
+              private class Adapter extends BaseAdapter {
+                  @Override
+                  public int getCount() {
+                      return shown.size();
+                  }
+
+                  @Override
+                  public Object getItem(int i) {
+                      return shown.get(i);
+                  }
+
+                  @Override
+                  public long getItemId(int i) {
+                      return i;
+                  }
+
+                  @Override
+                  public View getView(int i, View v, ViewGroup parent) {
+                      if (v == null) v = LayoutInflater.from(NewChatActivity.this).inflate(R.layout.item_contact, parent, false);
+                      C c = shown.get(i);
+                      ((TextView) v.findViewById(R.id.name)).setText(c.name);
+                      TextView num = v.findViewById(R.id.number);
+                      num.setText(c.typed ? "" : c.number);
+                      num.setVisibility(c.typed ? View.GONE : View.VISIBLE);
+                      ((AvatarView) v.findViewById(R.id.avatar)).set(null, c.typed ? "+" : c.name);
+                      return v;
+                  }
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/RespondService.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.app.Service;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.IBinder;
+          import android.telephony.SmsManager;
+
+          /** "Respond via message" (quick reply to a call). */
+          public class RespondService extends Service {
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  try {
+                      if (intent != null && intent.getData() != null) {
+                          String to = intent.getData().getSchemeSpecificPart();
+                          if (to != null) {
+                              int q = to.indexOf('?');
+                              if (q >= 0) to = to.substring(0, q);
+                              to = Uri.decode(to).trim();
+                          }
+                          String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+                          if (to != null && !to.isEmpty() && text != null && !text.isEmpty()) {
+                              SmsManager sm = SmsManager.getDefault();
+                              sm.sendMultipartTextMessage(to, null, sm.divideMessage(text), null, null);
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  stopSelf(startId);
+                  return START_NOT_STICKY;
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/SmsReceiver.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.content.BroadcastReceiver;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.provider.Telephony;
+          import android.telephony.SmsMessage;
+
+          public class SmsReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent i) {
+                  try {
+                      SmsMessage[] msgs = Telephony.Sms.Intents.getMessagesFromIntent(i);
+                      if (msgs == null || msgs.length == 0) return;
+                      String addr = msgs[0].getOriginatingAddress();
+                      if (addr == null) addr = "Unknown";
+                      StringBuilder sb = new StringBuilder();
+                      for (SmsMessage m : msgs) {
+                          if (m != null && m.getMessageBody() != null) sb.append(m.getMessageBody());
+                      }
+                      String body = sb.toString();
+                      int sub = i.getIntExtra("subscription", i.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1));
+
+                      ContentValues v = new ContentValues();
+                      v.put(Telephony.Sms.ADDRESS, addr);
+                      v.put(Telephony.Sms.BODY, body);
+                      v.put(Telephony.Sms.DATE, System.currentTimeMillis());
+                      v.put(Telephony.Sms.DATE_SENT, msgs[0].getTimestampMillis());
+                      v.put(Telephony.Sms.READ, 0);
+                      v.put(Telephony.Sms.SEEN, 0);
+                      v.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX);
+                      if (sub >= 0) v.put("sub_id", sub);
+                      c.getContentResolver().insert(Telephony.Sms.Inbox.CONTENT_URI, v);
+
+                      Util.notifyMessage(c, addr, body);
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          HSMS_EOF
+          mkdir -p "HangoutsSMS/app/src/main/java/com/hangouts/sms"
+          cat > "HangoutsSMS/app/src/main/java/com/hangouts/sms/Util.java" <<'HSMS_EOF'
+          package com.hangouts.sms;
+
+          import android.Manifest;
+          import android.accounts.Account;
+          import android.accounts.AccountManager;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.role.RoleManager;
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.ContactsContract;
+          import android.provider.Telephony;
+          import android.telephony.SmsManager;
+          import android.telephony.SubscriptionInfo;
+          import android.telephony.SubscriptionManager;
+          import android.widget.Toast;
+
+          import java.io.InputStream;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Calendar;
+          import java.util.HashMap;
+          import java.util.LinkedHashSet;
+          import java.util.List;
+          import java.util.Locale;
+
+          public class Util {
+              static final int REQ_DEFAULT = 101;
+              static final int REQ_ACCOUNT = 102;
+              static final String CHANNEL = "messages";
+
+              private static final HashMap<String, String[]> nameCache = new HashMap<>();
+              private static final HashMap<String, Bitmap> photoCache = new HashMap<>();
+
+              static SharedPreferences prefs(Context c) {
+                  return c.getSharedPreferences("hsms", Context.MODE_PRIVATE);
+              }
+
+              static boolean has(Context c, String perm) {
+                  return c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              static boolean isDefault(Context c) {
+                  try {
+                      return c.getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(c));
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              static void requestDefault(Activity a) {
+                  try {
+                      Intent i;
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          RoleManager rm = (RoleManager) a.getSystemService(Context.ROLE_SERVICE);
+                          if (rm == null || !rm.isRoleAvailable(RoleManager.ROLE_SMS)) return;
+                          i = rm.createRequestRoleIntent(RoleManager.ROLE_SMS);
+                      } else {
+                          i = new Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
+                          i.putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, a.getPackageName());
+                      }
+                      a.startActivityForResult(i, REQ_DEFAULT);
+                  } catch (Exception e) {
+                      Toast.makeText(a, "Cannot open default SMS app settings", Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              // ---------- contacts ----------
+              static void clearCache() {
+                  nameCache.clear();
+                  photoCache.clear();
+              }
+
+              /** returns {displayName, photoUri or null} */
+              static String[] lookup(Context c, String number) {
+                  if (number == null) return new String[]{"", null};
+                  String[] r = nameCache.get(number);
+                  if (r != null) return r;
+                  r = new String[]{number, null};
+                  if (has(c, Manifest.permission.READ_CONTACTS)) {
+                      try (Cursor q = c.getContentResolver().query(
+                              Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                              new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI},
+                              null, null, null)) {
+                          if (q != null && q.moveToFirst()) {
+                              r = new String[]{q.getString(0), q.getString(1)};
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      nameCache.put(number, r);
+                  }
+                  return r;
+              }
+
+              static Bitmap photo(Context c, String uri) {
+                  if (uri == null) return null;
+                  Bitmap b = photoCache.get(uri);
+                  if (b != null) return b;
+                  try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(uri))) {
+                      b = BitmapFactory.decodeStream(in);
+                  } catch (Exception ignored) {
+                  }
+                  if (b != null) photoCache.put(uri, b);
+                  return b;
+              }
+
+              // ---------- time ----------
+              static String listTime(long t) {
+                  long now = System.currentTimeMillis();
+                  long d = now - t;
+                  if (d < 60000) return "Now";
+                  if (d < 3600000) return (d / 60000) + "m";
+                  Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
+                  a.setTimeInMillis(t);
+                  b.setTimeInMillis(now);
+                  boolean sameDay = a.get(Calendar.YEAR) == b.get(Calendar.YEAR)
+                          && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
+                  String pattern = sameDay ? "h:mm a" : (d < 6 * 86400000L ? "EEE" : "MMM d");
+                  return new SimpleDateFormat(pattern, Locale.US).format(t);
+              }
+
+              static String msgTime(long t) {
+                  return new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(t);
+              }
+
+              // ---------- SIM / Google selection ----------
+              static List<SubscriptionInfo> subs(Context c) {
+                  try {
+                      if (has(c, Manifest.permission.READ_PHONE_STATE)) {
+                          SubscriptionManager sm = (SubscriptionManager) c.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+                          List<SubscriptionInfo> l = sm.getActiveSubscriptionInfoList();
+                          if (l != null) return l;
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return new ArrayList<>();
+              }
+
+              static SubscriptionInfo subForSlot(Context c, int slot) {
+                  for (SubscriptionInfo i : subs(c)) {
+                      if (i.getSimSlotIndex() == slot) return i;
+                  }
+                  return null;
+              }
+
+              static String simLabel(Context c, int subId) {
+                  if (subId < 0) return "";
+                  for (SubscriptionInfo i : subs(c)) {
+                      if (i.getSubscriptionId() == subId) return "SIM " + (i.getSimSlotIndex() + 1);
+                  }
+                  return "";
+              }
+
+              static String viaName(Context c) {
+                  SharedPreferences p = prefs(c);
+                  String v = p.getString("via", "PHONE");
+                  switch (v) {
+                      case "SIM1":
+                          return "SIM 1";
+                      case "SIM2":
+                          return "SIM 2";
+                      case "GOOGLE":
+                          String g = p.getString("google", "");
+                          return g.isEmpty() ? "Google" : "Google (" + g + ")";
+                      default:
+                          return "Phone";
+                  }
+              }
+
+              static List<String> googleAccounts(Context c) {
+                  LinkedHashSet<String> s = new LinkedHashSet<>();
+                  try {
+                      for (Account a : AccountManager.get(c).getAccountsByType("com.google")) s.add(a.name);
+                  } catch (Exception ignored) {
+                  }
+                  if (has(c, Manifest.permission.READ_CONTACTS)) {
+                      try (Cursor q = c.getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,
+                              new String[]{ContactsContract.RawContacts.ACCOUNT_NAME},
+                              ContactsContract.RawContacts.ACCOUNT_TYPE + "=?", new String[]{"com.google"}, null)) {
+                          while (q != null && q.moveToNext()) {
+                              String n = q.getString(0);
+                              if (n != null) s.add(n);
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  return new ArrayList<>(s);
+              }
+
+              static void pickVia(final Activity a, final Runnable done) {
+                  SubscriptionInfo s1 = subForSlot(a, 0), s2 = subForSlot(a, 1);
+                  String[] items = {
+                          "SIM 1" + (s1 != null ? " - " + s1.getDisplayName() : " (not detected)"),
+                          "SIM 2" + (s2 != null ? " - " + s2.getDisplayName() : " (not detected)"),
+                          "Phone (default SIM)",
+                          "Google account..."
+                  };
+                  new AlertDialog.Builder(a).setTitle("Send via").setItems(items, (d, w) -> {
+                      SharedPreferences.Editor e = prefs(a).edit();
+                      if (w == 0) e.putString("via", "SIM1");
+                      else if (w == 1) e.putString("via", "SIM2");
+                      else if (w == 2) e.putString("via", "PHONE");
+                      else {
+                          pickGoogle(a, done);
+                          return;
+                      }
+                      e.apply();
+                      done.run();
+                  }).show();
+              }
+
+              static void pickGoogle(final Activity a, final Runnable done) {
+                  final List<String> acc = googleAccounts(a);
+                  String[] items = new String[acc.size() + 1];
+                  for (int i = 0; i < acc.size(); i++) items[i] = acc.get(i);
+                  items[acc.size()] = "Other Google account...";
+                  new AlertDialog.Builder(a).setTitle("Google account").setItems(items, (d, w) -> {
+                      if (w < acc.size()) {
+                          prefs(a).edit().putString("via", "GOOGLE").putString("google", acc.get(w)).apply();
+                          done.run();
+                      } else {
+                          try {
+                              Intent i = AccountManager.newChooseAccountIntent(null, (List<Account>) null,
+                                      new String[]{"com.google"}, null, null, null, null);
+                              a.startActivityForResult(i, REQ_ACCOUNT);
+                          } catch (Exception e) {
+                              Toast.makeText(a, "No Google account available", Toast.LENGTH_LONG).show();
+                          }
+                      }
+                  }).show();
+              }
+
+              /** returns true if a Google account was picked from the system chooser */
+              static boolean onAccountResult(Context c, int req, int res, Intent data) {
+                  if (req == REQ_ACCOUNT && res == Activity.RESULT_OK && data != null) {
+                      String n = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                      if (n != null) {
+                          prefs(c).edit().putString("via", "GOOGLE").putString("google", n).apply();
+                          return true;
+                      }
+                  }
+                  return false;
+              }
+
+              // ---------- sending ----------
+              /** 0 = ok, 1 = selected SIM not available, 2 = error */
+              static int sendSms(Context c, String dest, String body) {
+                  try {
+                      SharedPreferences p = prefs(c);
+                      String via = p.getString("via", "PHONE");
+                      int subId = -1;
+                      if (via.equals("SIM1") || via.equals("SIM2")) {
+                          SubscriptionInfo si = subForSlot(c, via.equals("SIM1") ? 0 : 1);
+                          if (si == null) return 1;
+                          subId = si.getSubscriptionId();
+                      } else {
+                          int def = SubscriptionManager.getDefaultSmsSubscriptionId();
+                          if (def >= 0) subId = def;
+                      }
+                      SmsManager sm = subId >= 0 ? SmsManager.getSmsManagerForSubscriptionId(subId) : SmsManager.getDefault();
+                      ArrayList<String> parts = sm.divideMessage(body);
+                      if (parts.size() > 1) sm.sendMultipartTextMessage(dest, null, parts, null, null);
+                      else sm.sendTextMessage(dest, null, body, null, null);
+
+                      if (isDefault(c)) {
+                          ContentValues v = new ContentValues();
+                          v.put(Telephony.Sms.ADDRESS, dest);
+                          v.put(Telephony.Sms.BODY, body);
+                          v.put(Telephony.Sms.DATE, System.currentTimeMillis());
+                          v.put(Telephony.Sms.READ, 1);
+                          v.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT);
+                          if (subId >= 0) v.put("sub_id", subId);
+                          Uri u = c.getContentResolver().insert(Telephony.Sms.Sent.CONTENT_URI, v);
+                          if (via.equals("GOOGLE") && u != null) {
+                              String g = p.getString("google", "");
+                              p.edit().putString("g_" + u.getLastPathSegment(), g.isEmpty() ? "Google" : "Google (" + g + ")").apply();
+                          }
+                      }
+                      return 0;
+                  } catch (Exception e) {
+                      return 2;
+                  }
+              }
+
+              // ---------- notifications ----------
+              static void notifyMessage(Context c, String addr, String body) {
+                  try {
+                      NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                      nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH));
+                      Intent i = new Intent(c, ChatActivity.class).putExtra("address", addr).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      PendingIntent pi = PendingIntent.getActivity(c, addr.hashCode(), i,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                      String[] info = lookup(c, addr);
+                      Notification n = new Notification.Builder(c, CHANNEL)
+                              .setSmallIcon(R.drawable.ic_stat)
+                              .setContentTitle(info[0])
+                              .setContentText(body)
+                              .setStyle(new Notification.BigTextStyle().bigText(body))
+                              .setColor(0xFF0F9D58)
+                              .setContentIntent(pi)
+                              .setAutoCancel(true)
+                              .build();
+                      nm.notify(addr.hashCode(), n);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              static void cancelNotification(Context c, String addr) {
+                  try {
+                      ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(addr.hashCode());
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          HSMS_EOF
+
+      - name: Accetta licenze SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Compila APK
+        working-directory: HangoutsSMS
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Carica APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hangouts-SMS-apk
+          path: HangoutsSMS/app/build/outputs/apk/debug/app-debug.apk
